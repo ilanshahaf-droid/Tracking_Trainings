@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>חתימה על הדרכה – קשר</title>
+<link rel="stylesheet" href="common.css?v=1">
+<script src="lib/supabase.min.js"></script>
+<script src="config.js?v=1"></script>
+<script src="sigpad.js?v=1"></script>
+</head>
+<body>
+<header>
+  <div class="org">קשר · קיים · שייך · רצוי</div>
+  <h1>מעקב אחר הדרכות – חתימה</h1>
+</header>
+<main>
+  <div id="loading" class="card">טוען את פרטי ההדרכה…</div>
+  <div id="missing" class="card hidden">הקישור לא תקין או שההדרכה נמחקה. כדאי לבדוק את הקישור מול מי ששלח אותו.</div>
+  <div id="closed" class="card hidden"><b>ההחתמה על ההדרכה הזו נסגרה.</b><br>אם עדיין לא חתמת, צריך לפנות למעביר ההדרכה.</div>
+
+  <form id="form" class="hidden" novalidate>
+    <div class="card">
+      <h2>פרטי ההדרכה</h2>
+      <dl class="facts">
+        <dt>הדרכה בתאריך</dt><dd id="fDate">—</dd>
+        <dt>מעביר ההדרכה</dt><dd id="fTrainer">—</dd>
+        <dt>נושאים מרכזיים</dt><dd id="fTopics">—</dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <div data-field="name">
+        <label class="f" for="name">שם איש/אשת צוות</label>
+        <input type="text" id="name" autocomplete="name" maxlength="60">
+        <div class="err">יש למלא שם מלא</div>
+      </div>
+      <div data-field="sig" style="margin-top:6px">
+        <label class="f">חתימה</label>
+        <div class="sigbox" id="sigbox"><canvas></canvas><div class="ph">יש לחתום כאן באצבע או בעכבר</div></div>
+        <div class="sigtools"><button type="button" class="link" id="clearSig">ניקוי החתימה</button></div>
+        <div class="err">יש לחתום</div>
+      </div>
+      <div data-field="ok" style="margin-top:8px">
+        <label class="confirm"><input type="checkbox" id="ok"><span>אני מאשר/ת שהבנתי את תוכן ההדרכה.</span></label>
+        <div class="err">יש לאשר</div>
+      </div>
+    </div>
+
+    <button type="submit" class="btn big" id="sendBtn">שליחת החתימה</button>
+    <div id="status" class="status hidden"></div>
+  </form>
+
+  <div id="done" class="card hidden">
+    <h2 style="color:var(--ok)">✓ החתימה נקלטה, תודה!</h2>
+    <p style="margin:0" id="doneText"></p>
+    <button class="link" id="another" style="margin-top:8px">חתימה של איש/אשת צוות נוסף/ת מאותו מכשיר</button>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const sb = supabase.createClient(TS_CFG.url, TS_CFG.key, { auth: { persistSession: false, autoRefreshToken: false } });
+const sid = new URLSearchParams(location.search).get("s") || "";
+const fmtDate = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
+const show = (id) => ["loading", "missing", "closed", "form", "done"].forEach((x) => $(x).classList.toggle("hidden", x !== id));
+let pad;
+
+async function boot() {
+  if (!/^[0-9a-f-]{36}$/i.test(sid)) return show("missing");
+  const { data, error } = await sb.rpc("training_session_info", { p_id: sid });
+  if (error || !data || !data.length) return show("missing");
+  const s = data[0];
+  if (!s.active) return show("closed");
+  $("fDate").textContent = fmtDate(s.held_on);
+  $("fTrainer").textContent = s.trainer || "—";
+  $("fTopics").textContent = s.topics || "—";
+  show("form");
+  pad = SigPad($("sigbox"));
+  try { const last = localStorage.getItem("ts_name"); if (last) $("name").value = last; } catch (_) {}
+}
+
+$("clearSig").onclick = () => pad.clear();
+$("form").addEventListener("input", (e) => e.target.closest("[data-field]")?.classList.remove("invalid"));
+$("form").addEventListener("change", (e) => e.target.closest("[data-field]")?.classList.remove("invalid"));
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  document.querySelectorAll(".invalid").forEach((x) => x.classList.remove("invalid"));
+  const name = $("name").value.trim().replace(/\s+/g, " ");
+  const bad = [];
+  if (name.length < 2) bad.push("name");
+  if (pad.empty()) bad.push("sig");
+  if (!$("ok").checked) bad.push("ok");
+  bad.forEach((f) => document.querySelector(`[data-field="${f}"]`).classList.add("invalid"));
+  if (bad.length) return;
+
+  const btn = $("sendBtn"); btn.disabled = true; btn.textContent = "שולח…"; $("status").classList.add("hidden");
+  const { error } = await sb.from("training_signatures").insert({ session_id: sid, name, sig: pad.toPng() });
+  btn.disabled = false; btn.textContent = "שליחת החתימה";
+  if (error) {
+    const closed = /row-level security|violates/i.test(error.message);
+    $("status").className = "status bad";
+    $("status").textContent = closed ? "ההחתמה על ההדרכה נסגרה בינתיים, ולכן החתימה לא נקלטה." : "החתימה לא נשלחה (ייתכן שאין חיבור לאינטרנט). אפשר לנסות שוב.";
+    return;
+  }
+  try { localStorage.setItem("ts_name", name); } catch (_) {}
+  $("doneText").textContent = `${name}, החתימה שלך על ההדרכה מתאריך ${$("fDate").textContent} נשמרה.`;
+  show("done");
+};
+
+$("another").onclick = () => {
+  $("name").value = ""; $("ok").checked = false; pad.clear();
+  try { localStorage.removeItem("ts_name"); } catch (_) {}
+  show("form"); window.scrollTo({ top: 0 });
+};
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>חתימות על הדרכה – ניהול</title>
+<link rel="stylesheet" href="common.css?v=1">
+<script src="lib/supabase.min.js"></script>
+<script src="config.js?v=1"></script>
+<style>
+.sess{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid #eef1f6;cursor:pointer}
+.sess:last-child{border-bottom:0}
+.sess:hover{background:#f8fafc}
+.sess .t{font-weight:700}
+.chip{font-size:12.5px;font-weight:700;border-radius:999px;padding:2px 10px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.chip.off{background:#eef1f6;color:var(--muted)}
+.signer{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid #eef1f6}
+.signer:last-child{border-bottom:0}
+.signer .n{flex:1;font-weight:600}
+.signer img{height:44px;max-width:140px;object-fit:contain;background:#fbfcfe;border:1px solid var(--line);border-radius:6px}
+.signer .del{background:none;border:0;color:var(--err);font-size:20px;padding:2px 8px}
+.linkout{width:100%;font-family:monospace;font-size:13px;direction:ltr;padding:8px;border:1px solid var(--line);border-radius:8px;background:#f8fafc;word-break:break-all}
+#preview img{width:100%;border:1px solid var(--line);border-radius:8px;margin-top:10px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="org">קשר · קיים · שייך · רצוי</div>
+  <h1>חתימות על הדרכה – ניהול</h1>
+</header>
+<main>
+<!-- התחברות -->
+<section id="vAuth" class="hidden">
+  <div class="card">
+    <h2>כניסה</h2>
+    <p class="small" style="margin-top:0">אותו חשבון של האפליקציות האחרות שלך (My Budget).</p>
+    <label class="f">אימייל</label><input type="email" id="email" dir="ltr" autocomplete="email">
+    <label class="f">סיסמה</label><input type="password" id="pass" dir="ltr" autocomplete="current-password">
+    <div class="actions">
+      <button class="btn" id="login">כניסה</button>
+      <button class="btn sec" id="google">כניסה עם Google</button>
+    </div>
+    <div id="authStatus" class="status bad hidden"></div>
+  </div>
+</section>
+
+<!-- רשימת הדרכות -->
+<section id="vList" class="hidden">
+  <div class="top"><span class="small" id="who"></span><button class="link" id="logout">יציאה</button></div>
+  <button class="btn big" id="newBtn">+ הדרכה חדשה להחתמה</button>
+  <div class="card" style="margin-top:14px">
+    <h2>ההדרכות שלי</h2>
+    <div id="list"></div>
+  </div>
+</section>
+
+<!-- הדרכה חדשה -->
+<section id="vNew" class="hidden">
+  <button class="link" data-go="list">→ חזרה לרשימה</button>
+  <div class="card">
+    <h2>פרטי ההדרכה</h2>
+    <p class="small" style="margin-top:0">הפרטים יופיעו לאנשי הצוות בעמוד החתימה, ובטופס החתום.</p>
+    <label class="f">הדרכה בתאריך</label><input type="date" id="nDate">
+    <label class="f">מעביר ההדרכה</label><input type="text" id="nTrainer" maxlength="200">
+    <label class="f">נושאים מרכזיים בהדרכה</label><textarea id="nTopics" rows="3" maxlength="400"></textarea>
+    <div class="small">עד 3 שורות בטופס – טקסט ארוך יוקטן כדי להיכנס.</div>
+    <div class="actions"><button class="btn" id="create">יצירת קישור לחתימה</button></div>
+    <div id="newStatus" class="status bad hidden"></div>
+  </div>
+</section>
+
+<!-- הדרכה -->
+<section id="vSess" class="hidden">
+  <button class="link" data-go="list">→ חזרה לרשימה</button>
+  <div class="card">
+    <div class="top"><h2 style="margin:0" id="sTitle"></h2><span class="chip" id="sState"></span></div>
+    <dl class="facts">
+      <dt>מעביר ההדרכה</dt><dd id="sTrainer"></dd>
+      <dt>נושאים</dt><dd id="sTopics"></dd>
+    </dl>
+  </div>
+
+  <div class="card" id="shareCard">
+    <h2>קישור לקבוצת הצוות</h2>
+    <div class="linkout" id="sLink"></div>
+    <div class="actions">
+      <button class="btn wa" id="waShare">שליחה לקבוצה בוואטסאפ</button>
+      <button class="btn sec" id="copyLink">העתקת הקישור</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="top"><h2 style="margin:0">חתמו <span id="sCount">0</span></h2><button class="link" id="refresh">רענון</button></div>
+    <div id="signers"></div>
+    <div class="small" style="margin-top:6px">הרשימה מתעדכנת אוטומטית כל 15 שניות.</div>
+  </div>
+
+  <div class="card">
+    <h2>הטופס החתום</h2>
+    <div class="actions" style="margin-top:0">
+      <button class="btn ok" id="makePdf">הפקת הטופס החתום (PDF)</button>
+    </div>
+    <div id="pdfActions" class="actions hidden">
+      <button class="btn" id="dlPdf">הורדת הקובץ</button>
+      <button class="btn sec" id="sharePdf">שיתוף הקובץ (וואטסאפ / מייל / Drive)</button>
+    </div>
+    <div id="preview"></div>
+  </div>
+
+  <div class="card">
+    <h2>ניהול</h2>
+    <div class="actions" style="margin-top:0">
+      <button class="btn sec" id="toggle"></button>
+      <button class="btn danger" id="delSess">מחיקת ההדרכה וכל החתימות</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const sb = supabase.createClient(TS_CFG.url, TS_CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: TS_CFG.storageKey } });
+const st = { user: null, sessions: [], counts: {}, cur: null, sigs: [], timer: null, pdf: null };
+const pad2 = (n) => String(n).padStart(2, "0");
+const fmtDate = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const signUrl = (id) => new URL("./?s=" + id, location.href).href;
+const toast = (t) => { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function view(v) {
+  ["Auth", "List", "New", "Sess"].forEach((n) => $("v" + n).classList.toggle("hidden", n !== v));
+  if (v !== "Sess" && st.timer) { clearInterval(st.timer); st.timer = null; }
+  window.scrollTo({ top: 0 });
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-go=list]")) loadList(); });
+
+/* ---------- התחברות ---------- */
+async function boot() {
+  const { data } = await sb.auth.getSession();
+  if (data && data.session) { st.user = data.session.user; loadList(); } else view("Auth");
+  sb.auth.onAuthStateChange((ev, s) => {
+    if (ev === "SIGNED_IN" && s && !st.user) { st.user = s.user; loadList(); }
+    if (ev === "SIGNED_OUT") { st.user = null; view("Auth"); }
+  });
+}
+$("login").onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pass").value });
+  $("authStatus").classList.toggle("hidden", !error);
+  if (error) $("authStatus").textContent = "ההתחברות לא הצליחה: " + error.message;
+};
+$("google").onclick = () => sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } } });
+// scope: local – מנתק רק את הכלי הזה, לא את שאר האפליקציות
+$("logout").onclick = () => sb.auth.signOut({ scope: "local" });
+
+/* ---------- רשימה ---------- */
+async function loadList() {
+  view("List");
+  $("who").textContent = st.user?.email || "";
+  $("list").innerHTML = '<div class="small">טוען…</div>';
+  const [{ data: ss, error }, { data: sg }] = await Promise.all([
+    sb.from("training_sessions").select("id,held_on,trainer,topics,active,created_at").order("held_on", { ascending: false }).order("created_at", { ascending: false }),
+    sb.from("training_signatures").select("session_id"),
+  ]);
+  if (error) { $("list").innerHTML = '<div class="status bad">שגיאה בטעינה: ' + esc(error.message) + "</div>"; return; }
+  st.sessions = ss || []; st.counts = {};
+  (sg || []).forEach((r) => { st.counts[r.session_id] = (st.counts[r.session_id] || 0) + 1; });
+  if (!st.sessions.length) { $("list").innerHTML = '<div class="small">עדיין אין הדרכות. לוחצים על "הדרכה חדשה להחתמה".</div>'; return; }
+  $("list").innerHTML = st.sessions.map((s) => `
+    <div class="sess" data-id="${s.id}">
+      <div><div class="t">${fmtDate(s.held_on)} · ${esc(s.trainer || "")}</div><div class="small">${esc((s.topics || "").slice(0, 70))}</div></div>
+      <div class="row"><span class="chip">${st.counts[s.id] || 0} חתמו</span>${s.active ? "" : '<span class="chip off">סגורה</span>'}</div>
+    </div>`).join("");
+  $("list").querySelectorAll(".sess").forEach((el) => el.onclick = () => openSess(el.dataset.id));
+}
+
+/* ---------- הדרכה חדשה ---------- */
+$("newBtn").onclick = () => {
+  $("nDate").value = todayIso(); $("nTopics").value = "";
+  try { $("nTrainer").value = localStorage.getItem("ts_trainer") || ""; } catch (_) {}
+  $("newStatus").classList.add("hidden"); view("New");
+};
+$("create").onclick = async () => {
+  const trainer = $("nTrainer").value.trim(), topics = $("nTopics").value.trim(), held_on = $("nDate").value;
+  if (!held_on || !trainer) { $("newStatus").classList.remove("hidden"); $("newStatus").textContent = "יש למלא תאריך ומעביר הדרכה."; return; }
+  $("create").disabled = true;
+  const { data, error } = await sb.from("training_sessions").insert({ held_on, trainer, topics }).select("id").single();
+  $("create").disabled = false;
+  if (error) { $("newStatus").classList.remove("hidden"); $("newStatus").textContent = "השמירה נכשלה: " + error.message; return; }
+  try { localStorage.setItem("ts_trainer", trainer); } catch (_) {}
+  openSess(data.id);
+};
+
+/* ---------- הדרכה ---------- */
+async function openSess(id) {
+  const { data: s, error } = await sb.from("training_sessions").select("*").eq("id", id).single();
+  if (error) { toast("ההדרכה לא נמצאה"); return loadList(); }
+  st.cur = s; st.pdf = null;
+  $("preview").innerHTML = ""; $("pdfActions").classList.add("hidden");
+  view("Sess");
+  renderSess();
+  await loadSigs();
+  st.timer = setInterval(loadSigs, 15000);
+}
+function renderSess() {
+  const s = st.cur;
+  $("sTitle").textContent = "הדרכה בתאריך " + fmtDate(s.held_on);
+  $("sTrainer").textContent = s.trainer || "—";
+  $("sTopics").textContent = s.topics || "—";
+  $("sState").textContent = s.active ? "פתוחה לחתימה" : "סגורה";
+  $("sState").className = "chip" + (s.active ? "" : " off");
+  $("toggle").textContent = s.active ? "סגירת ההחתמה (לא יהיה אפשר לחתום עוד)" : "פתיחה מחדש להחתמה";
+  $("shareCard").classList.toggle("hidden", !s.active);
+  $("sLink").textContent = signUrl(s.id);
+}
+async function loadSigs() {
+  if (!st.cur) return;
+  const { data, error } = await sb.from("training_signatures").select("id,name,sig,created_at").eq("session_id", st.cur.id).order("created_at");
+  if (error) return;
+  st.sigs = data || [];
+  $("sCount").textContent = st.sigs.length;
+  $("signers").innerHTML = st.sigs.length ? st.sigs.map((g, i) => `
+    <div class="signer"><span class="small">${i + 1}.</span><span class="n">${esc(g.name)}</span><img src="${g.sig}" alt="חתימה"><button class="del" data-del="${g.id}" title="מחיקת החתימה">×</button></div>`).join("")
+    : '<div class="small">עדיין אף אחד לא חתם.</div>';
+  $("signers").querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+    const g = st.sigs.find((x) => x.id === b.dataset.del);
+    if (!confirm(`למחוק את החתימה של ${g.name}?`)) return;
+    const { error } = await sb.from("training_signatures").delete().eq("id", g.id);
+    if (error) return toast("המחיקה נכשלה");
+    loadSigs();
+  });
+}
+$("refresh").onclick = loadSigs;
+$("copyLink").onclick = async () => {
+  try { await navigator.clipboard.writeText(signUrl(st.cur.id)); toast("הקישור הועתק"); } catch (_) { toast("לא ניתן להעתיק – אפשר לסמן ולהעתיק ידנית"); }
+};
+$("waShare").onclick = () => {
+  const s = st.cur;
+  const txt = `שלום לכולם, זה הקישור לחתימה על ההדרכה מתאריך ${fmtDate(s.held_on)}${s.trainer ? " (" + s.trainer + ")" : ""}.\nנכנסים, ממלאים שם וחותמים:\n${signUrl(s.id)}`;
+  window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+};
+$("toggle").onclick = async () => {
+  const active = !st.cur.active;
+  const { error } = await sb.from("training_sessions").update({ active }).eq("id", st.cur.id);
+  if (error) return toast("העדכון נכשל");
+  st.cur.active = active; renderSess(); toast(active ? "ההחתמה נפתחה" : "ההחתמה נסגרה");
+};
+$("delSess").onclick = async () => {
+  if (!confirm("למחוק את ההדרכה ואת כל החתימות שלה? אי אפשר לשחזר.")) return;
+  const { error } = await sb.from("training_sessions").delete().eq("id", st.cur.id);
+  if (error) return toast("המחיקה נכשלה");
+  st.cur = null; toast("ההדרכה נמחקה"); loadList();
+};
+
+/* ---------- הפקת הטופס על גבי הטופס המקורי ---------- */
+const PAGE_W = 1700, PAGE_H = 2200, PDF_W = 612, PDF_H = 792;   // Letter, 200dpi
+const POS = {
+  date: { x1: 744, x2: 1244, y: 394 },
+  trainer: { x1: 440, x2: 1490, y: 510 },
+  topics: { x2: 1490, x1s: [210, 210, 260], ys: [627, 685, 743] },
+  rows: [854, 939, 1021, 1106, 1188, 1270, 1355, 1437, 1519, 1604, 1686, 1771, 1853, 1936],
+  pairs: [ { name: [1200, 1533], sig: [867, 1200] }, { name: [533, 867], sig: [200, 533] } ],   // ימין, שמאל
+};
+const PER_PAGE = (POS.rows.length - 1) * POS.pairs.length;   // 26
+const FONT = '"Arial","Assistant","Noto Sans Hebrew",sans-serif';
+const INK = "#16245c";
+const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+
+function fitText(ctx, text, maxW, size, min = 18) {
+  let s = size; ctx.font = `${s}px ${FONT}`;
+  while (ctx.measureText(text).width > maxW && s > min) { s--; ctx.font = `${s}px ${FONT}`; }
+}
+function wrapLines(ctx, text, widths, size) {
+  let s = size;
+  const wrap = () => {
+    ctx.font = `${s}px ${FONT}`; const out = []; let cur = "", li = 0;
+    for (const word of text.replace(/\s+/g, " ").trim().split(" ")) {
+      const t = cur ? cur + " " + word : word;
+      if (ctx.measureText(t).width > widths[Math.min(li, widths.length - 1)] && cur) { out.push(cur); cur = word; li++; } else cur = t;
+    }
+    if (cur) out.push(cur); return out;
+  };
+  let lines; while ((lines = wrap()).length > widths.length && s > 18) s--;
+  return lines.slice(0, widths.length);
+}
+async function renderPage(bg, sigImgs, from) {
+  const c = document.createElement("canvas"); c.width = PAGE_W; c.height = PAGE_H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, PAGE_W, PAGE_H); ctx.drawImage(bg, 0, 0, PAGE_W, PAGE_H);
+  ctx.fillStyle = INK; ctx.direction = "rtl"; ctx.textBaseline = "alphabetic";
+  const s = st.cur;
+  // תאריך – ממורכז על הקו
+  ctx.textAlign = "center"; fitText(ctx, fmtDate(s.held_on), POS.date.x2 - POS.date.x1, 36);
+  ctx.fillText(fmtDate(s.held_on), (POS.date.x1 + POS.date.x2) / 2, POS.date.y);
+  // מעביר ההדרכה – מיושר לימין
+  ctx.textAlign = "start"; fitText(ctx, s.trainer || "", POS.trainer.x2 - POS.trainer.x1, 36);
+  ctx.fillText(s.trainer || "", POS.trainer.x2, POS.trainer.y);
+  // נושאים – עד 3 שורות
+  if (s.topics) {
+    const widths = POS.topics.x1s.map((x1) => POS.topics.x2 - x1);
+    wrapLines(ctx, s.topics, widths, 34).forEach((l, i) => ctx.fillText(l, POS.topics.x2, POS.topics.ys[i]));
+  }
+  // טבלה: שורה אחרי שורה, ימין ואז שמאל
+  for (let k = 0; k < PER_PAGE; k++) {
+    const g = sigImgs[from + k]; if (!g) break;
+    const r = Math.floor(k / 2), p = POS.pairs[k % 2];
+    const top = POS.rows[r], bot = POS.rows[r + 1], mid = (top + bot) / 2;
+    ctx.textAlign = "center"; fitText(ctx, g.name, p.name[1] - p.name[0] - 24, 34);
+    ctx.fillText(g.name, (p.name[0] + p.name[1]) / 2, mid + 12);
+    const bw = p.sig[1] - p.sig[0] - 24, bh = bot - top - 16;
+    const sc = Math.min(bw / g.img.width, bh / g.img.height, 1.6);
+    const w = g.img.width * sc, h = g.img.height * sc;
+    ctx.drawImage(g.img, (p.sig[0] + p.sig[1]) / 2 - w / 2, mid - h / 2, w, h);
+  }
+  return c;
+}
+// PDF מכמה עמודי JPEG – בלי ספריות חיצוניות
+function jpegsToPdf(pages) {
+  const te = new TextEncoder(), parts = []; let len = 0; const offs = [];
+  const add = (x) => { const b = typeof x === "string" ? te.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n, body) => { offs[n] = len; add(`${n} 0 obj\n`); body(); add("\nendobj\n"); };
+  const n = pages.length, pageObj = (i) => 3 + i * 3;
+  add("%PDF-1.4\n");
+  obj(1, () => add("<< /Type /Catalog /Pages 2 0 R >>"));
+  obj(2, () => add(`<< /Type /Pages /Kids [${pages.map((_, i) => pageObj(i) + " 0 R").join(" ")}] /Count ${n} >>`));
+  pages.forEach((p, i) => {
+    const bin = atob(p.url.split(",")[1]); const img = new Uint8Array(bin.length); for (let j = 0; j < bin.length; j++) img[j] = bin.charCodeAt(j);
+    const po = pageObj(i), io = po + 1, co = po + 2, content = `q ${PDF_W} 0 0 ${PDF_H} 0 0 cm /Im0 Do Q`;
+    obj(po, () => add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_W} ${PDF_H}] /Resources << /XObject << /Im0 ${io} 0 R >> >> /Contents ${co} 0 R >>`));
+    obj(io, () => { add(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.length} >>\nstream\n`); add(img); add("\nendstream"); });
+    obj(co, () => add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+  });
+  const total = 2 + n * 3, xref = len;
+  let x = `xref\n0 ${total + 1}\n0000000000 65535 f \n`; for (let i = 1; i <= total; i++) x += String(offs[i]).padStart(10, "0") + " 00000 n \n";
+  add(x + `trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+$("makePdf").onclick = async () => {
+  const btn = $("makePdf"); btn.disabled = true; btn.textContent = "מפיק…";
+  try {
+    await loadSigs();
+    const bg = await loadImg("form.jpg?v=1");
+    const sigImgs = [];
+    for (const g of st.sigs) sigImgs.push({ name: g.name, img: await loadImg(g.sig) });
+    const pages = [], nPages = Math.max(1, Math.ceil(sigImgs.length / PER_PAGE));
+    for (let i = 0; i < nPages; i++) {
+      const c = await renderPage(bg, sigImgs, i * PER_PAGE);
+      pages.push({ url: c.toDataURL("image/jpeg", 0.82), w: c.width, h: c.height });
+    }
+    st.pdf = jpegsToPdf(pages);
+    const d = fmtDate(st.cur.held_on).replace(/\//g, "-");
+    st.pdfName = `מעקב הדרכות - ${d}.pdf`; st.pdfShareName = `Hadracha_${d}.pdf`;   // וואטסאפ משבש שמות בעברית
+    $("preview").innerHTML = pages.map((p) => `<img src="${p.url}" alt="תצוגה מקדימה">`).join("");
+    $("pdfActions").classList.remove("hidden");
+    toast(`הטופס הופק – ${sigImgs.length} חותמים${nPages > 1 ? `, ${nPages} עמודים` : ""}`);
+  } catch (e) { toast("ההפקה נכשלה: " + e.message); }
+  btn.disabled = false; btn.textContent = "הפקת הטופס החתום (PDF)";
+};
+function download() {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(st.pdf); a.download = st.pdfName;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+$("dlPdf").onclick = download;
+$("sharePdf").onclick = async () => {
+  const f = new File([st.pdf], st.pdfShareName, { type: "application/pdf" });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  download(); toast("הקובץ ירד – אפשר לצרף אותו ידנית");
+};
+
+boot();
+</script>
+</body>
+</html>
