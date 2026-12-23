@@ -34,15 +34,34 @@
 <!-- התחברות -->
 <section id="vAuth" class="hidden">
   <div class="card">
-    <h2>כניסה</h2>
-    <p class="small" style="margin-top:0">אותו חשבון של האפליקציות האחרות שלך (My Budget).</p>
+    <h2 id="authTitle">כניסה</h2>
+    <p class="small" style="margin-top:0" id="authSub">כניסה לניהול ההדרכות שלך. כל משתמש רואה רק את ההדרכות והחתימות שלו.</p>
+    <button class="btn big sec" id="google" style="display:flex;align-items:center;justify-content:center;gap:10px">
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.9 6.2C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.6c-.5 2.9-2.2 5.4-4.7 7.1l7.6 5.9c4.4-4.1 7-10.1 7-17.5z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>
+      <span id="googleTxt">כניסה עם Google</span>
+    </button>
+    <div class="small" style="text-align:center;margin:14px 0 2px">או עם אימייל וסיסמה</div>
     <label class="f">אימייל</label><input type="email" id="email" dir="ltr" autocomplete="email">
     <label class="f">סיסמה</label><input type="password" id="pass" dir="ltr" autocomplete="current-password">
+    <div class="small hidden" id="passHint">לפחות 8 תווים.</div>
     <div class="actions">
       <button class="btn" id="login">כניסה</button>
-      <button class="btn sec" id="google">כניסה עם Google</button>
     </div>
-    <div id="authStatus" class="status bad hidden"></div>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <button class="link" id="modeBtn">אין לך חשבון? הרשמה</button>
+      <button class="link" id="forgot">שכחתי סיסמה</button>
+    </div>
+    <div id="authStatus" class="status hidden"></div>
+  </div>
+</section>
+
+<!-- קביעת סיסמה חדשה (אחרי קישור איפוס) -->
+<section id="vReset" class="hidden">
+  <div class="card">
+    <h2>סיסמה חדשה</h2>
+    <label class="f">סיסמה חדשה (לפחות 8 תווים)</label><input type="password" id="newPass" dir="ltr" autocomplete="new-password">
+    <div class="actions"><button class="btn" id="savePass">שמירת הסיסמה</button></div>
+    <div id="resetStatus" class="status hidden"></div>
   </div>
 </section>
 
@@ -131,7 +150,7 @@ const toast = (t) => { const d = document.createElement("div"); d.className = "t
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function view(v) {
-  ["Auth", "List", "New", "Sess"].forEach((n) => $("v" + n).classList.toggle("hidden", n !== v));
+  ["Auth", "Reset", "List", "New", "Sess"].forEach((n) => $("v" + n).classList.toggle("hidden", n !== v));
   if (v !== "Sess" && st.timer) { clearInterval(st.timer); st.timer = null; }
   window.scrollTo({ top: 0 });
 }
@@ -142,14 +161,54 @@ async function boot() {
   const { data } = await sb.auth.getSession();
   if (data && data.session) { st.user = data.session.user; loadList(); } else view("Auth");
   sb.auth.onAuthStateChange((ev, s) => {
+    if (ev === "PASSWORD_RECOVERY") { st.user = s && s.user; return view("Reset"); }
     if (ev === "SIGNED_IN" && s && !st.user) { st.user = s.user; loadList(); }
     if (ev === "SIGNED_OUT") { st.user = null; view("Auth"); }
   });
 }
+let signup = false;
+const authMsg = (t, ok) => { const e = $("authStatus"); e.className = "status " + (ok ? "ok" : "bad"); e.textContent = t; e.classList.toggle("hidden", !t); };
+const heErr = (m) => /Invalid login/i.test(m) ? "אימייל או סיסמה לא נכונים." : /Email not confirmed/i.test(m) ? "צריך קודם לאשר את החשבון בקישור שנשלח למייל." : /already registered|already been registered/i.test(m) ? "כבר קיים חשבון עם האימייל הזה – אפשר להיכנס." : /at least|weak|short/i.test(m) ? "הסיסמה קצרה או חלשה מדי (לפחות 8 תווים)." : /rate limit|too many/i.test(m) ? "יותר מדי ניסיונות – כדאי לנסות שוב בעוד כמה דקות." : m;
+function setMode(up) {
+  signup = up;
+  $("authTitle").textContent = up ? "הרשמה" : "כניסה";
+  $("login").textContent = up ? "יצירת חשבון" : "כניסה";
+  $("googleTxt").textContent = up ? "הרשמה עם Google" : "כניסה עם Google";
+  $("modeBtn").textContent = up ? "כבר יש לך חשבון? כניסה" : "אין לך חשבון? הרשמה";
+  $("pass").autocomplete = up ? "new-password" : "current-password";
+  $("passHint").classList.toggle("hidden", !up); $("forgot").classList.toggle("hidden", up);
+  authMsg("");
+}
+$("modeBtn").onclick = () => setMode(!signup);
 $("login").onclick = async () => {
-  const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pass").value });
-  $("authStatus").classList.toggle("hidden", !error);
-  if (error) $("authStatus").textContent = "ההתחברות לא הצליחה: " + error.message;
+  const email = $("email").value.trim(), password = $("pass").value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg("יש להזין כתובת אימייל תקינה.");
+  if (signup && password.length < 8) return authMsg("הסיסמה צריכה להיות באורך 8 תווים לפחות.");
+  $("login").disabled = true;
+  if (signup) {
+    const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+    $("login").disabled = false;
+    if (error) return authMsg("ההרשמה לא הצליחה: " + heErr(error.message));
+    if (data && data.user && Array.isArray(data.user.identities) && !data.user.identities.length) return authMsg("כבר קיים חשבון עם האימייל הזה – אפשר להיכנס.");
+    if (!data.session) { setMode(false); return authMsg("נשלח אליך מייל לאישור החשבון. אחרי הלחיצה על הקישור שבמייל אפשר להיכנס.", true); }
+  } else {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    $("login").disabled = false;
+    if (error) return authMsg("הכניסה לא הצליחה: " + heErr(error.message));
+  }
+};
+$("forgot").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authMsg("יש להזין קודם את כתובת האימייל, ואז ללחוץ על \"שכחתי סיסמה\".");
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  authMsg(error ? "השליחה נכשלה: " + heErr(error.message) : "אם קיים חשבון עם האימייל הזה, נשלח אליו קישור לאיפוס הסיסמה.", !error);
+};
+$("savePass").onclick = async () => {
+  const p = $("newPass").value, e = $("resetStatus");
+  if (p.length < 8) { e.className = "status bad"; e.textContent = "לפחות 8 תווים."; return; }
+  const { error } = await sb.auth.updateUser({ password: p });
+  e.className = "status " + (error ? "bad" : "ok"); e.textContent = error ? "השמירה נכשלה: " + heErr(error.message) : "הסיסמה עודכנה.";
+  if (!error) setTimeout(loadList, 900);
 };
 $("google").onclick = () => sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } } });
 // scope: local – מנתק רק את הכלי הזה, לא את שאר האפליקציות
